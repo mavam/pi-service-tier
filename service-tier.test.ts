@@ -1478,3 +1478,35 @@ test("the settings editor explains fast pricing and tiers the model lacks", () =
   assert.equal(describe("claude-opus-5-6"),
     "Anthropic supports fast, priority, standard. fast has premium pricing. Not available for claude-opus-5-6: fast.");
 });
+
+test("an invalid --service-tier also disables restored session overrides", async () =>
+  withAgentDir(async () => {
+    const parent = SessionManager.inMemory();
+    parent.appendCustomEntry(SERVICE_TIER_SESSION_ENTRY, {
+      version: 1, overrides: { anthropic: "fast" },
+    });
+    const harness = setupExtension(parent, { "service-tier": "anthropic:typo" });
+    let hooks: ReturnType<typeof createAgentHooks> | undefined;
+    harness.emitExtensionEvent("pi-agents:hooks:discover", {
+      protocol: 1,
+      register(value: ReturnType<typeof createAgentHooks>) { hooks = value; },
+    });
+    assert.ok(hooks);
+    const originalWarn = console.warn;
+    console.warn = () => {};
+    try {
+      await harness.emitPiEvent("session_start", {}, harness.context(anthropicModel));
+      assert.deepEqual(await request(harness, anthropicModel), { model: anthropicModel?.id });
+      assert.equal(footerText(harness), "");
+      const state = hooks.onAgentCreate({ parent: { branch: parent.getBranch() } });
+      assert.equal(hooks.onAgentRequest({ state, model: anthropicModel! }, {}), undefined);
+    } finally {
+      console.warn = originalWarn;
+    }
+    // The saved choice applies again once the flag is fixed.
+    const reopened = setupExtension(parent);
+    await reopened.emitPiEvent("session_start", {}, reopened.context(anthropicModel));
+    assert.deepEqual(await request(reopened, anthropicModel), {
+      model: anthropicModel?.id, speed: "fast",
+    });
+  }));

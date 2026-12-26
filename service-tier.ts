@@ -173,13 +173,16 @@ export default function (pi: ExtensionAPI) {
     flagWarned = true;
   };
 
-  /** Process defaults: `--service-tier` when set, otherwise `service-tier.json`. */
-  const loadProcessDefaults = (): ServiceTierConfigSnapshot => {
+  /**
+   * Process defaults: `--service-tier` when set, otherwise `service-tier.json`.
+   * Undefined when the flag is invalid, which disables session overrides too.
+   */
+  const loadProcessDefaults = (): ServiceTierConfigSnapshot | undefined => {
     const flag = getProcessFlag();
     if (!flag.active) return loadConfigOrDefault();
     if ("error" in flag) {
       warnInvalidFlagOnce(flag.error);
-      return { ...DEFAULT_SERVICE_TIER_CONFIG };
+      return undefined;
     }
     return flag.config;
   };
@@ -217,7 +220,8 @@ export default function (pi: ExtensionAPI) {
 
   const effectiveSettings = (
     defaults = loadProcessDefaults(),
-  ): ServiceTierSettings => mergeServiceTierSettings(defaults, sessionOverrides);
+  ): ServiceTierSettings =>
+    defaults ? mergeServiceTierSettings(defaults, sessionOverrides) : {};
 
   const refreshServiceTier = (
     ctx: ExtensionContext,

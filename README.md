@@ -139,7 +139,8 @@ Session `/fast` and `/ultrafast` overrides still take precedence and are saved
 without the flag's values, so reopening the session without `--service-tier`
 uses `service-tier.json` again. Agents created with `pi-agents` capture these
 process defaults too. An invalid value warns once, disables all tiers for the
-process, and blocks `/fast` and `/ultrafast` toggles.
+process, including saved session overrides, and blocks `/fast` and `/ultrafast`
+toggles.
 
 ### Supported providers
 
