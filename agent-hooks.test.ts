@@ -9,7 +9,7 @@ const codex = { provider: "openai-codex", api: "openai-codex-responses" };
 const anthropic = { provider: "anthropic", api: "anthropic-messages" };
 const vertex = { provider: "google-vertex", api: "google-vertex" };
 
-for (const serviceTier of ["flex", "ultrafast"] as const) {
+for (const serviceTier of ["priority", "ultrafast"] as const) {
   test(`agent snapshots with ${serviceTier} use the supplied branch and stay fixed across changes`, () => {
     let defaults: ServiceTierConfigSnapshot = {
       "openai-codex": "priority",

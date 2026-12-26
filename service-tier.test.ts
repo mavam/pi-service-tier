@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { stream as streamAnthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { stream as streamGoogle } from "@earendil-works/pi-ai/api/google-generative-ai";
 import { stream as streamVertex } from "@earendil-works/pi-ai/api/google-vertex";
 import type {
@@ -261,7 +262,7 @@ test("loadServiceTierConfig reads and writes service-tier.json", () =>
 test("resolveEffectiveServiceTier only enables matching built-in providers", () => {
   const config = {
     openai: "priority",
-    "openai-codex": "flex",
+    "openai-codex": "ultrafast",
     anthropic: "priority",
     google: "priority",
     "google-vertex": "flex",
@@ -279,7 +280,7 @@ test("resolveEffectiveServiceTier only enables matching built-in providers", () 
       provider: "openai-codex",
       api: "openai-codex-responses",
     }),
-    "flex",
+    "ultrafast",
   );
   assert.equal(
     resolveEffectiveServiceTier(config, {
@@ -299,6 +300,7 @@ test("resolveEffectiveServiceTier only enables matching built-in providers", () 
     resolveEffectiveServiceTier(config, {
       provider: "google-vertex",
       api: "google-vertex",
+      id: "gemini-3.8-flash",
     }),
     "flex",
   );
@@ -343,22 +345,23 @@ test("account aliases on a provider's official endpoint share its service tier",
     "google-vertex": "flex",
   } as const;
 
-  for (const [provider, api, baseUrl, expected] of [
+  for (const [provider, api, baseUrl, expected, id] of [
     ["openai-2", "openai-responses", "https://api.openai.com/v1", "priority"],
     ["openai-codex-2", "openai-codex-responses", "https://chatgpt.com/backend-api", "ultrafast"],
     ["anthropic-2", "anthropic-messages", "https://api.anthropic.com", "priority"],
     ["google-2", "google-generative-ai", "https://generativelanguage.googleapis.com/v1beta", "priority"],
     // Pi's built-in Vertex models keep the {location} template literally.
-    ["google-vertex-2", "google-vertex", "https://{location}-aiplatform.googleapis.com", "flex"],
+    ["google-vertex-2", "google-vertex", "https://{location}-aiplatform.googleapis.com", "flex", "gemini-3.8-flash"],
   ] as const) {
-    assert.equal(resolveEffectiveServiceTier(config, { provider, api, baseUrl }), expected);
+    assert.equal(resolveEffectiveServiceTier(config, { provider, api, baseUrl, id }), expected);
   }
 
   assert.deepEqual(
-    toggleServiceTierSpeed(config, {
+    toggleServiceTierSpeed({ anthropic: "fast" }, {
       provider: "anthropic-2",
       api: "anthropic-messages",
       baseUrl: "https://api.anthropic.com",
+      id: "claude-opus-5-5",
     }),
     { provider: "anthropic", serviceTier: "", enabled: false },
   );
@@ -379,7 +382,7 @@ test("account aliases on a provider's official endpoint share its service tier",
 test("applyServiceTierToPayload injects provider-specific service tier values", () => {
   const config = {
     openai: "priority",
-    "openai-codex": "flex",
+    "openai-codex": "priority",
     anthropic: "priority",
     google: "priority",
     "google-vertex": "flex",
@@ -413,7 +416,7 @@ test("applyServiceTierToPayload injects provider-specific service tier values", 
       config,
       { provider: "openai-codex", api: "openai-codex-responses" },
     ),
-    { model: "gpt-5.5-codex", service_tier: "flex" },
+    { model: "gpt-5.5-codex", service_tier: "priority" },
   );
   assert.deepEqual(
     applyServiceTierToPayload(
@@ -446,7 +449,7 @@ test("applyServiceTierToPayload injects provider-specific service tier values", 
     applyServiceTierToPayload(
       { model: "gemini-3-pro" },
       config,
-      { provider: "google-vertex", api: "google-vertex" },
+      { provider: "google-vertex", api: "google-vertex", id: "gemini-3-pro" },
     ),
     {
       model: "gemini-3-pro",
@@ -545,11 +548,11 @@ test("toggleServiceTierSpeed maps providers to fast and off", () => {
   assert.deepEqual(
     toggleServiceTierSpeed(
       {},
-      { provider: "anthropic", api: "anthropic-messages" },
+      { provider: "anthropic", api: "anthropic-messages", id: "claude-opus-5-5" },
     ),
     {
       provider: "anthropic",
-      serviceTier: "priority",
+      serviceTier: "fast",
       enabled: true,
     },
   );
@@ -586,6 +589,7 @@ test("createServiceTierSections puts the current model first with provider-speci
   assert.equal(sections[0]?.items[0]?.currentValue, "priority");
   assert.deepEqual(sections[0]?.items[0]?.values, [
     "off",
+    "fast",
     "priority",
     "standard",
   ]);
@@ -596,7 +600,7 @@ test("createServiceTierSections puts the current model first with provider-speci
   );
   assert.deepEqual(
     sections[1]?.items.find((item) => item.id === "openai-codex")?.values,
-    ["off", "flex", "priority", "ultrafast"],
+    ["off", "priority", "ultrafast"],
   );
   assert.deepEqual(
     sections[1]?.items.find((item) => item.id === "google")?.values,
@@ -721,7 +725,7 @@ const codexModel = {
 const anthropicModel = {
   provider: "anthropic",
   api: "anthropic-messages",
-  id: "claude-sonnet-4-5",
+  id: "claude-opus-5-5",
 } as ExtensionContext["model"];
 
 const SPEED_CASES = [
@@ -815,7 +819,7 @@ for (const { speed, tier, footer } of SPEED_CASES) {
       await toggle(first, anthropicModel);
       await first.emitPiEvent("model_select", {}, first.context(anthropicModel));
       assert.deepEqual(await request(first, anthropicModel), {
-        model: anthropicModel?.id, service_tier: "auto",
+        model: anthropicModel?.id, speed: "fast",
       });
       await toggle(first, model, speed);
       assert.deepEqual(await request(first, model), { model: model?.id });
@@ -829,7 +833,7 @@ for (const { speed, tier, footer } of SPEED_CASES) {
       if (entry?.type !== "custom") throw new Error("Missing session snapshot");
       assert.equal(entry.customType, SERVICE_TIER_SESSION_ENTRY);
       assert.deepEqual(entry.data, {
-        version: 1, overrides: { "openai-codex": "", anthropic: "priority" },
+        version: 1, overrides: { "openai-codex": "", anthropic: "fast" },
       });
       assert.deepEqual(first.sessionManager.buildSessionContext().messages, []);
     }));
@@ -851,19 +855,20 @@ for (const { speed, tier, footer } of SPEED_CASES) {
         model: model?.id, service_tier: tier,
       });
 
-      writeServiceTierConfigSnapshot({ "openai-codex": "flex", anthropic: "priority" });
+      const changed = tier === "priority" ? "ultrafast" : "priority";
+      writeServiceTierConfigSnapshot({ "openai-codex": changed, anthropic: "priority" });
       assert.deepEqual(await request(first, model), { model: model?.id });
       assert.deepEqual(await request(first, anthropicModel), {
         model: anthropicModel?.id, service_tier: "auto",
       });
       assert.deepEqual(await request(setupExtension(), model), {
-        model: model?.id, service_tier: "flex",
+        model: model?.id, service_tier: changed,
       });
       await toggle(first, model, speed);
       assert.deepEqual(await request(first, model), {
         model: model?.id, service_tier: tier,
       });
-      assert.equal(loadServiceTierConfig()["openai-codex"], "flex");
+      assert.equal(loadServiceTierConfig()["openai-codex"], changed);
     }));
 
   test(`/${speed} restoration survives reload, resume, compaction, forks, and tree navigation`, async () =>
@@ -1016,16 +1021,16 @@ test("/service-tier edits global defaults without overwriting session overrides"
         () => { closed = true; },
       );
       assert.match(component.render(100).join("\n"), /Global service tier defaults/);
-      component.handleInput!(" "); // Global off -> flex, not session priority -> off.
+      component.handleInput!(" "); // Global off -> priority, not session priority -> ultrafast.
       component.handleInput!("\x1b");
       return undefined as never;
     };
     await harness.commands.get("service-tier")!.handler("", ctx);
     assert.equal(closed, true);
-    assert.deepEqual(loadServiceTierConfig(), { "openai-codex": "flex" });
+    assert.deepEqual(loadServiceTierConfig(), { "openai-codex": "priority" });
     assert.deepEqual(await request(harness), { model: codexModel?.id, service_tier: "priority" });
     assert.equal(footerText(harness), "⚡");
-    assert.deepEqual(await request(setupExtension()), { model: codexModel?.id, service_tier: "flex" });
+    assert.deepEqual(await request(setupExtension()), { model: codexModel?.id, service_tier: "priority" });
     assert.equal(harness.sessionManager.getEntries().length, 1);
   }));
 
@@ -1064,28 +1069,28 @@ test("parseServiceTierFlag accepts off and provider:tier pairs", () => {
 test("--service-tier replaces global defaults hermetically under session overrides", async () =>
   withAgentDir(async () => {
     writeServiceTierConfigSnapshot({ "openai-codex": "priority", anthropic: "priority" });
-    const harness = setupExtension(undefined, { "service-tier": "openai-codex:flex" });
+    const harness = setupExtension(undefined, { "service-tier": "openai-codex:ultrafast" });
     await harness.emitPiEvent("session_start", {}, harness.context(codexModel));
-    assert.deepEqual(await request(harness), { model: codexModel?.id, service_tier: "flex" });
-    assert.equal(footerText(harness), "⚡");
+    assert.deepEqual(await request(harness), { model: codexModel?.id, service_tier: "ultrafast" });
+    assert.equal(footerText(harness), "⚡⚡");
     // Unlisted providers stay off instead of inheriting service-tier.json.
     assert.deepEqual(await request(harness, anthropicModel), { model: anthropicModel?.id });
 
     await toggle(harness, anthropicModel);
     assert.deepEqual(await request(harness, anthropicModel), {
-      model: anthropicModel?.id, service_tier: "auto",
+      model: anthropicModel?.id, speed: "fast",
     });
-    assert.deepEqual(await request(harness), { model: codexModel?.id, service_tier: "flex" });
+    assert.deepEqual(await request(harness), { model: codexModel?.id, service_tier: "ultrafast" });
     // Only the session choice is saved; flag defaults are never persisted.
     assert.deepEqual(
       harness.sessionManager.getEntries().map((entry) => entry.type === "custom" && entry.data),
-      [{ version: 1, overrides: { anthropic: "priority" } }],
+      [{ version: 1, overrides: { anthropic: "fast" } }],
     );
     const reopened = setupExtension(harness.sessionManager);
     await reopened.emitPiEvent("session_start", {}, reopened.context(codexModel));
     assert.deepEqual(await request(reopened), { model: codexModel?.id, service_tier: "priority" });
     assert.deepEqual(await request(reopened, anthropicModel), {
-      model: anthropicModel?.id, service_tier: "auto",
+      model: anthropicModel?.id, speed: "fast",
     });
 
     const offHarness = setupExtension(undefined, { "service-tier": "off" });
@@ -1111,12 +1116,12 @@ test("/service-tier edits global defaults without overriding active --service-ti
         component.render(100).join("\n"),
         /--service-tier replaces global defaults in this process/,
       );
-      component.handleInput!(" "); // Global off -> flex.
+      component.handleInput!(" "); // Global off -> priority.
       component.handleInput!("\x1b");
       return undefined as never;
     };
     await harness.commands.get("service-tier")!.handler("", ctx);
-    assert.deepEqual(loadServiceTierConfig(), { "openai-codex": "flex" });
+    assert.deepEqual(loadServiceTierConfig(), { "openai-codex": "priority" });
     assert.deepEqual(await request(harness), { model: codexModel?.id });
     assert.equal(footerText(harness), "");
   }));
@@ -1148,13 +1153,13 @@ test("valid --service-tier ignores a malformed global file for requests and sess
     // Unlisted providers are cleanly off too; global file is never consulted.
     await toggle(harness, anthropicModel);
     assert.deepEqual(await request(harness, anthropicModel), {
-      model: anthropicModel?.id, service_tier: "auto",
+      model: anthropicModel?.id, speed: "fast",
     });
     assert.deepEqual(
       harness.sessionManager.getEntries().map((entry) => entry.type === "custom" && entry.data),
       [
         { version: 1, overrides: { "openai-codex": "" } },
-        { version: 1, overrides: { "openai-codex": "", anthropic: "priority" } },
+        { version: 1, overrides: { "openai-codex": "", anthropic: "fast" } },
       ],
     );
     assert.equal(readFileSync(configPath, "utf8"), "{");
@@ -1190,7 +1195,7 @@ test("Pi CLI parsing and /reload retain --service-tier under session overrides",
       anthropic: "priority",
     });
 
-    const parsed = parseArgs(["--service-tier=openai-codex:flex,anthropic:standard"]);
+    const parsed = parseArgs(["--service-tier=openai-codex:ultrafast,anthropic:standard"]);
     assert.deepEqual(parsed.diagnostics, []);
 
     const services = await createAgentSessionServices({
@@ -1222,7 +1227,7 @@ test("Pi CLI parsing and /reload retain --service-tier under session overrides",
 
       assert.deepEqual(
         await runner.emitBeforeProviderRequest({ model: codexModel!.id }),
-        { model: codexModel!.id, service_tier: "flex" },
+        { model: codexModel!.id, service_tier: "ultrafast" },
       );
 
       // Session /fast overrides the flag for openai-codex.
@@ -1351,3 +1356,114 @@ test("Google Vertex sends tier header without body serviceTier while Google Gemi
   assert.equal(googleWire.body.serviceTier, "flex");
   assert.equal("x-vertex-ai-llm-shared-request-type" in googleWire.headers, false);
 });
+
+test("Anthropic fast mode reaches the wire as speed, without a service tier", async () => {
+  const model = {
+    id: "claude-opus-5-5",
+    name: "Claude Opus 5.5",
+    api: "anthropic-messages",
+    provider: "anthropic",
+    baseUrl: "https://api.anthropic.com",
+    reasoning: true,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 100_000,
+    maxTokens: 1000,
+  } as Parameters<typeof streamAnthropic>[0];
+  let body: Record<string, unknown> | undefined;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return new Response("{}", { status: 400 });
+  }) as typeof globalThis.fetch;
+  try {
+    for await (const _ of streamAnthropic(
+      model,
+      { messages: [{ role: "user", content: "hi", timestamp: 0 }] },
+      {
+        apiKey: "test-anthropic-key",
+        onPayload: (payload, requestModel) =>
+          applyServiceTierToPayload(payload, { anthropic: "fast" }, requestModel),
+      },
+    )) {
+      // Consume the stream until the rejected request ends it.
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(body?.speed, "fast");
+  assert.equal("service_tier" in body!, false);
+});
+
+test("tiers reach only the models that accept them", () => {
+  const anthropic = { provider: "anthropic", api: "anthropic-messages" };
+  const openai = { provider: "openai", api: "openai-responses" };
+  const codex = { provider: "openai-codex", api: "openai-codex-responses" };
+  const google = { provider: "google", api: "google-generative-ai" };
+  const vertex = { provider: "google-vertex", api: "google-vertex" };
+  for (const [model, tier, accepted, rejected] of [
+    [anthropic, "fast",
+      ["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-5"],
+      ["claude-opus-5-6", "claude-opus-5", "claude-sonnet-5-6", undefined]],
+    // The legacy tier keeps its meaning and never turns on premium pricing.
+    [anthropic, "priority", ["claude-opus-5-5", "claude-opus-5-6"], []],
+    [openai, "flex",
+      ["gpt-5.5", "gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra"],
+      ["gpt-6.2-sol", "gpt-6.2-astra-healthcare", "gpt-6.3-astra", "gpt-6.10-sol", "gpt-7"]],
+    [openai, "priority", ["gpt-6.2-sol", "gpt-6.3-astra"], []],
+    [codex, "flex", [], ["gpt-6-astra", "gpt-6.2-sol"]],
+    [google, "flex", ["gemini-3.8-flash", "gemini-4-neon"], []],
+    [vertex, "flex",
+      ["gemini-3-flash-preview", "gemini-3.8-flash"],
+      ["gemini-4-hydrogen", "gemini-helium", "gemini-2.5-pro", undefined]],
+    [vertex, "priority", ["gemini-4-hydrogen"], []],
+  ] as const) {
+    const config = { [model.provider]: tier };
+    for (const id of accepted) {
+      assert.equal(resolveEffectiveServiceTier(config, { ...model, id }), tier, `${id} ${tier}`);
+      assert.ok(applyServiceTierToPayload({}, config, { ...model, id }), `${id} ${tier}`);
+    }
+    for (const id of rejected) {
+      assert.equal(resolveEffectiveServiceTier(config, { ...model, id }), "", `${id} ${tier}`);
+      assert.equal(applyServiceTierToPayload({}, config, { ...model, id }), undefined, `${id} ${tier}`);
+    }
+  }
+});
+
+test("/fast warns on Anthropic models without fast mode and pauses when switching to one", async () =>
+  withAgentDir(async () => {
+    const unsupported = { ...anthropicModel, id: "claude-opus-5-6" } as ExtensionContext["model"];
+    const harness = setupExtension();
+    await toggle(harness, unsupported);
+    assert.deepEqual(harness.notifications, [{
+      type: "warning",
+      message: "Service tier is not supported for anthropic/claude-opus-5-6.",
+    }]);
+    assert.equal(harness.sessionManager.getEntries().length, 0);
+
+    await toggle(harness, anthropicModel);
+    assert.equal(footerText(harness), "⚡");
+    await harness.emitPiEvent("model_select", {}, harness.context(unsupported));
+    assert.equal(footerText(harness), "");
+    assert.deepEqual(await request(harness, unsupported), { model: "claude-opus-5-6" });
+    assert.deepEqual(await request(harness, anthropicModel), {
+      model: anthropicModel?.id, speed: "fast",
+    });
+  }));
+
+test("saved Codex flex settings stay valid but are neither sent nor offered", async () =>
+  withAgentDir(async () => {
+    const config = { "openai-codex": "flex", anthropic: "priority" } as const;
+    writeServiceTierConfigSnapshot(config);
+    assert.deepEqual(loadServiceTierConfig(), config);
+    assert.deepEqual(parseServiceTierFlag("openai-codex:flex"), { "openai-codex": "flex" });
+    const harness = setupExtension();
+    assert.deepEqual(await request(harness), { model: codexModel?.id });
+    // The rest of the file still applies.
+    assert.deepEqual(await request(harness, anthropicModel), {
+      model: anthropicModel?.id, service_tier: "auto",
+    });
+    const item = createServiceTierSections(config, codexModel)[0]?.items[0];
+    assert.equal(item?.currentValue, "flex");
+    assert.deepEqual(item?.values, ["off", "priority", "ultrafast"]);
+  }));

@@ -42,7 +42,9 @@ function buildSectionItem(
     : definition.label;
   const configuredValue = getConfiguredServiceTier(config, provider);
   const currentValue = configuredValue || "off";
-  const tierNames = definition.tiers.map((serviceTier) => serviceTier.name);
+  const tierNames = definition.tiers
+    .filter((serviceTier) => !serviceTier.retired)
+    .map((serviceTier) => serviceTier.name);
   return {
     id: provider,
     label,
