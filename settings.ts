@@ -3,6 +3,7 @@ import {
   SERVICE_TIER_PROVIDER_DEFINITIONS,
   getConfiguredServiceTier,
   getServiceTierProviderForModel,
+  resolveEffectiveServiceTier,
   type ServiceTierConfigSnapshot,
   type ServiceTierModel,
   type ServiceTierName,
@@ -45,12 +46,24 @@ function buildSectionItem(
   const tierNames = definition.tiers
     .filter((serviceTier) => !serviceTier.retired)
     .map((serviceTier) => serviceTier.name);
+  const description = [`${definition.label} supports ${tierNames.join(", ")}.`];
+  if (definition.note) description.push(definition.note);
+  if (currentModel) {
+    const unavailable = tierNames.filter(
+      (name) => !resolveEffectiveServiceTier({ [provider]: name }, currentModel),
+    );
+    if (unavailable.length > 0) {
+      description.push(
+        `Not available for ${modelLabel || "the current model"}: ${unavailable.join(", ")}.`,
+      );
+    }
+  }
   return {
     id: provider,
     label,
     currentValue,
     values: ["off", ...tierNames],
-    description: `${definition.label} supports ${tierNames.join(", ")}.`,
+    description: description.join(" "),
   };
 }
 

@@ -258,7 +258,7 @@ export default function (pi: ExtensionAPI) {
 
         const result = toggleServiceTierSpeed(effectiveSettings(defaults), ctx.model, speed);
         if (!result) {
-          const label = speed === "ultrafast" ? "Ultrafast service tier" : "Service tier";
+          const label = speed === "ultrafast" ? "Ultrafast mode" : "Fast mode";
           ctx.ui.notify(
             `${label} is not supported for ${formatModel(ctx.model)}.`,
             "warning",

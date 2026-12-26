@@ -60,6 +60,8 @@ export interface ServiceTierProviderDefinition {
   tiers: readonly ServiceTier[];
   fastTier?: ServiceTierName;
   ultrafastTier?: ServiceTierName;
+  /** Shown with the tiers in the settings editor. */
+  note?: string;
 }
 
 function tier(
@@ -79,16 +81,41 @@ const ANTHROPIC_FAST_MODELS: readonly string[] = [
   "claude-opus-5-5",
 ];
 
-/** OpenAI dropped flex with GPT-6.2 and won't add it to later models. */
+// https://developers.openai.com/api/docs/pricing (Flex)
+// This list is final: OpenAI is retiring flex and won't add it to new models.
+const OPENAI_FLEX_MODELS: readonly string[] = [
+  "gpt-6.1-sol",
+  "gpt-6.1-terra",
+  "gpt-6-astra",
+  "gpt-6-sol",
+  "gpt-6-luna",
+  "gpt-5.6-sol",
+  "gpt-5.6-terra",
+  "gpt-5.6-luna",
+  "gpt-5.5",
+  "gpt-5.5-pro",
+  "gpt-5.4",
+  "gpt-5.4-pro",
+  "gpt-5.4-mini",
+  "gpt-5.4-nano",
+  "gpt-5.2",
+  "gpt-5.1",
+  "gpt-5",
+  "gpt-5-mini",
+  "gpt-5-nano",
+  "o3",
+];
+
 function openaiSupportsFlex(modelId: string): boolean {
-  const version = /^gpt-(\d+)(?:\.(\d+))?(?:-|$)/.exec(modelId);
-  if (!version) return true;
-  const major = Number(version[1]);
-  const minor = Number(version[2] ?? 0);
-  return major < 6 || (major === 6 && minor < 2);
+  // Dated snapshots, such as gpt-5.4-2026-03-05, share their model's tiers.
+  return OPENAI_FLEX_MODELS.includes(modelId.replace(/-\d{4}-\d{2}-\d{2}$/, ""));
 }
 
-/** Vertex AI serves Flex PayGo for Gemini 3.x only, unlike the Gemini API. */
+/**
+ * Vertex AI serves Flex PayGo for Gemini 3.x only, unlike the Gemini API. It
+ * also requires the `global` location, which can come from stored credentials
+ * that extensions don't see, so that part is left to the user.
+ */
 function vertexSupportsFlex(modelId: string): boolean {
   return /^gemini-3[.-]/.test(modelId);
 }
@@ -137,6 +164,7 @@ export const SERVICE_TIER_PROVIDER_DEFINITIONS: Record<
       tier("standard", "standard_only"),
     ],
     fastTier: "fast",
+    note: "fast has premium pricing.",
   },
   google: {
     label: "Google Gemini",

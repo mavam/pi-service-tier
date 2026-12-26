@@ -97,8 +97,7 @@ With [pi-agents](https://github.com/mavam/pi-agents) 0.36.0 or later, which
 provides [agent extension hooks](https://github.com/mavam/pi-agents/blob/main/docs/hooks.md),
 new agents capture your effective service-tier settings, including session
 `/fast` and `/ultrafast` overrides. Each child applies the settings for its own
-provider, even when it uses a different model or additional account from the
-parent.
+provider, even when it uses a different model from the parent.
 
 For example, enable `/fast`, then ask Pi to spawn an agent. That agent keeps
 its captured settings if you toggle `/fast` again. Graph nodes capture when
@@ -156,11 +155,15 @@ Some tiers work only with some of a provider's models. For other models, the
 extension sends no tier and the footer widget stays hidden:
 
 - `fast` on `anthropic`: see [Anthropic fast mode](#anthropic-fast-mode).
-- `flex` on `openai`: models before GPT-6.2. OpenAI is winding `flex` down.
-- `flex` on `google-vertex`: Gemini 3 models, on the `global` endpoint only.
+- `flex` on `openai`: the models in OpenAI's [Flex price list]. OpenAI is
+  retiring `flex` and won't add it to new models.
+- `flex` on `google-vertex`: Gemini 3 models.
 
-On `google-vertex`, requests use available Provisioned Throughput before the
-selected tier.
+On `google-vertex`, `flex` also requires the `global` location. The extension
+can't check this, so don't select `flex` if you use another location. Requests use
+available Provisioned Throughput before the selected tier.
+
+[Flex price list]: https://developers.openai.com/api/docs/pricing?latest-pricing=flex
 
 ChatGPT accounts don't support `flex`. Existing `flex` settings for `openai-codex`
 remain valid but have no effect.
@@ -177,8 +180,11 @@ Accounts registered under another provider name, such as
 [pi-multi-pass](https://github.com/hjanuschka/pi-multi-pass)'s `anthropic-2` or
 `openai-codex-2`, share the service-tier settings of the built-in provider whose
 API and official endpoint they use. `/fast`, `/ultrafast`, `/service-tier`,
-child agents, and the footer widget all share that provider's setting rather
+and the footer widget all share that provider's setting rather
 than storing a separate entry per account.
+
+Child agents that run on an additional account currently get no service tier,
+because pi-agents doesn't tell extensions which endpoint a request uses.
 
 Account matching requires the exact API and `baseUrl` of Pi's built-in provider
 (for example `https://api.anthropic.com` with no trailing slash or port, or

@@ -78,3 +78,15 @@ test("optional discovery is synchronous and independent of session_start", () =>
   const state = hooks.onAgentCreate({ parent: { branch: [] } });
   assert.deepEqual(hooks.onAgentRequest({ state, model: codex }, {}), { service_tier: "priority" });
 });
+
+test("child requests on additional accounts get no tier without an endpoint", () => {
+  const hooks = createAgentHooks(() => ({ anthropic: "fast" }));
+  const state = hooks.onAgentCreate({ parent: { branch: [] } });
+  // pi-agents passes only these model fields, so accounts can't be matched.
+  const model = { provider: "anthropic", api: "anthropic-messages", id: "claude-opus-5-5" };
+  assert.deepEqual(hooks.onAgentRequest({ state, model }, {}), { speed: "fast" });
+  assert.equal(
+    hooks.onAgentRequest({ state, model: { ...model, provider: "anthropic-2" } }, {}),
+    undefined,
+  );
+});

@@ -944,7 +944,7 @@ for (const { speed, tier, footer } of SPEED_CASES) {
       for (const unsupportedModel of unsupported) {
         await command.handler("", harness.context(unsupportedModel as ExtensionContext["model"]));
       }
-      const label = speed === "ultrafast" ? "Ultrafast service tier" : "Service tier";
+      const label = speed === "ultrafast" ? "Ultrafast mode" : "Fast mode";
       assert.deepEqual({
         notifications: harness.notifications,
         entries: harness.sessionManager.getEntries(),
@@ -1010,7 +1010,7 @@ test("/service-tier edits global defaults without overwriting session overrides"
   withAgentDir(async () => {
     initTheme("dark");
     const harness = setupExtension();
-    await toggle(harness); // Session priority; global still off.
+    await toggle(harness, codexModel, "ultrafast"); // Global still off.
     const ctx = harness.context(codexModel);
     let closed = false;
     ctx.ui.custom = async (factory) => {
@@ -1021,15 +1021,15 @@ test("/service-tier edits global defaults without overwriting session overrides"
         () => { closed = true; },
       );
       assert.match(component.render(100).join("\n"), /Global service tier defaults/);
-      component.handleInput!(" "); // Global off -> priority, not session priority -> ultrafast.
+      component.handleInput!(" "); // Global off -> priority, not session ultrafast -> off.
       component.handleInput!("\x1b");
       return undefined as never;
     };
     await harness.commands.get("service-tier")!.handler("", ctx);
     assert.equal(closed, true);
     assert.deepEqual(loadServiceTierConfig(), { "openai-codex": "priority" });
-    assert.deepEqual(await request(harness), { model: codexModel?.id, service_tier: "priority" });
-    assert.equal(footerText(harness), "⚡");
+    assert.deepEqual(await request(harness), { model: codexModel?.id, service_tier: "ultrafast" });
+    assert.equal(footerText(harness), "⚡⚡");
     assert.deepEqual(await request(setupExtension()), { model: codexModel?.id, service_tier: "priority" });
     assert.equal(harness.sessionManager.getEntries().length, 1);
   }));
@@ -1408,8 +1408,9 @@ test("tiers reach only the models that accept them", () => {
     // The legacy tier keeps its meaning and never turns on premium pricing.
     [anthropic, "priority", ["claude-opus-5-5", "claude-opus-5-6"], []],
     [openai, "flex",
-      ["gpt-5.5", "gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra"],
-      ["gpt-6.2-sol", "gpt-6.2-astra-healthcare", "gpt-6.3-astra", "gpt-6.10-sol", "gpt-7"]],
+      ["gpt-5.5", "gpt-5.4-2026-03-05", "gpt-6-astra", "gpt-6.1-terra", "o3"],
+      ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-7", "gpt-6-astra-healthcare",
+        "gpt-5.2-pro", "gpt-5.3-codex", "gpt-4o", "chat-latest", undefined]],
     [openai, "priority", ["gpt-6.2-sol", "gpt-6.3-astra"], []],
     [codex, "flex", [], ["gpt-6-astra", "gpt-6.2-sol"]],
     [google, "flex", ["gemini-3.8-flash", "gemini-4-neon"], []],
@@ -1437,7 +1438,7 @@ test("/fast warns on Anthropic models without fast mode and pauses when switchin
     await toggle(harness, unsupported);
     assert.deepEqual(harness.notifications, [{
       type: "warning",
-      message: "Service tier is not supported for anthropic/claude-opus-5-6.",
+      message: "Fast mode is not supported for anthropic/claude-opus-5-6.",
     }]);
     assert.equal(harness.sessionManager.getEntries().length, 0);
 
@@ -1467,3 +1468,13 @@ test("saved Codex flex settings stay valid but are neither sent nor offered", as
     assert.equal(item?.currentValue, "flex");
     assert.deepEqual(item?.values, ["off", "priority", "ultrafast"]);
   }));
+
+test("the settings editor explains fast pricing and tiers the model lacks", () => {
+  const describe = (id: string) => createServiceTierSections({}, {
+    provider: "anthropic", api: "anthropic-messages", id,
+  })[0]?.items[0]?.description;
+  assert.equal(describe("claude-opus-5-5"),
+    "Anthropic supports fast, priority, standard. fast has premium pricing.");
+  assert.equal(describe("claude-opus-5-6"),
+    "Anthropic supports fast, priority, standard. fast has premium pricing. Not available for claude-opus-5-6: fast.");
+});
