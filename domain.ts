@@ -7,7 +7,12 @@ export const SERVICE_TIER_PROVIDERS = [
 ] as const;
 export type ServiceTierProvider = (typeof SERVICE_TIER_PROVIDERS)[number];
 
-export type ServiceTierName = "flex" | "priority" | "standard" | "ultrafast";
+export type ServiceTierName =
+  | "fast"
+  | "flex"
+  | "priority"
+  | "standard"
+  | "ultrafast";
 export type ServiceTierSpeed = "fast" | "ultrafast";
 /** An omitted provider leaves the provider's default behavior unchanged. */
 export type ServiceTierConfigSnapshot = Partial<
@@ -33,6 +38,16 @@ export interface ServiceTierModel {
 export interface ServiceTier {
   name: ServiceTierName;
   value: string;
+  /** Top-level body field; Google providers place their tiers elsewhere. */
+  field?: "service_tier" | "speed";
+  /**
+   * Models known to accept this tier. Others get no tier, because the setting is
+   * shared by all of a provider's models and would fail each of their requests.
+   * Omitted when the provider decides.
+   */
+  supportsModel?: (modelId: string) => boolean;
+  /** Still valid in saved settings, but no longer offered. */
+  retired?: boolean;
 }
 
 export const DEFAULT_SERVICE_TIER_CONFIG: ServiceTierConfigSnapshot = {};
@@ -45,10 +60,64 @@ export interface ServiceTierProviderDefinition {
   tiers: readonly ServiceTier[];
   fastTier?: ServiceTierName;
   ultrafastTier?: ServiceTierName;
+  /** Shown with the tiers in the settings editor. */
+  note?: string;
 }
 
-function tier(name: ServiceTierName, value: string = name): ServiceTier {
-  return { name, value };
+function tier(
+  name: ServiceTierName,
+  value: string = name,
+  options: Omit<ServiceTier, "name" | "value"> = {},
+): ServiceTier {
+  return { name, value, ...options };
+}
+
+// https://platform.claude.com/docs/en/build-with-claude/fast-mode#availability
+// Lists the Claude API only: Opus 5.6 has fast mode on Google Cloud, not here,
+// and Opus 5 needs a beta header plus access granted by Anthropic.
+const ANTHROPIC_FAST_MODELS: readonly string[] = [
+  "claude-fable-5-2",
+  "claude-mythos-5-2",
+  "claude-opus-5-5",
+];
+
+// https://developers.openai.com/api/docs/pricing (Flex)
+// This list is final: OpenAI is retiring flex and won't add it to new models.
+const OPENAI_FLEX_MODELS: readonly string[] = [
+  "gpt-6.1-sol",
+  "gpt-6.1-terra",
+  "gpt-6-astra",
+  "gpt-6-sol",
+  "gpt-6-luna",
+  "gpt-5.6-sol",
+  "gpt-5.6-terra",
+  "gpt-5.6-luna",
+  "gpt-5.5",
+  "gpt-5.5-pro",
+  "gpt-5.4",
+  "gpt-5.4-pro",
+  "gpt-5.4-mini",
+  "gpt-5.4-nano",
+  "gpt-5.2",
+  "gpt-5.1",
+  "gpt-5",
+  "gpt-5-mini",
+  "gpt-5-nano",
+  "o3",
+];
+
+function openaiSupportsFlex(modelId: string): boolean {
+  // Dated snapshots, such as gpt-5.4-2026-03-05, share their model's tiers.
+  return OPENAI_FLEX_MODELS.includes(modelId.replace(/-\d{4}-\d{2}-\d{2}$/, ""));
+}
+
+/**
+ * Vertex AI serves Flex PayGo for Gemini 3.x only, unlike the Gemini API. It
+ * also requires the `global` location, which can come from stored credentials
+ * that extensions don't see, so that part is left to the user.
+ */
+function vertexSupportsFlex(modelId: string): boolean {
+  return /^gemini-3[.-]/.test(modelId);
 }
 
 export const SERVICE_TIER_PROVIDER_DEFINITIONS: Record<
@@ -59,7 +128,11 @@ export const SERVICE_TIER_PROVIDER_DEFINITIONS: Record<
     label: "OpenAI",
     api: "openai-responses",
     baseUrl: "https://api.openai.com/v1",
-    tiers: [tier("flex"), tier("priority"), tier("ultrafast")],
+    tiers: [
+      tier("flex", "flex", { supportsModel: openaiSupportsFlex }),
+      tier("priority"),
+      tier("ultrafast"),
+    ],
     fastTier: "priority",
     ultrafastTier: "ultrafast",
   },
@@ -67,7 +140,12 @@ export const SERVICE_TIER_PROVIDER_DEFINITIONS: Record<
     label: "OpenAI Codex",
     api: "openai-codex-responses",
     baseUrl: "https://chatgpt.com/backend-api",
-    tiers: [tier("flex"), tier("priority"), tier("ultrafast")],
+    tiers: [
+      // The ChatGPT backend rejects flex: "Unsupported service_tier: flex".
+      tier("flex", "flex", { supportsModel: () => false, retired: true }),
+      tier("priority"),
+      tier("ultrafast"),
+    ],
     fastTier: "priority",
     ultrafastTier: "ultrafast",
   },
@@ -75,8 +153,18 @@ export const SERVICE_TIER_PROVIDER_DEFINITIONS: Record<
     label: "Anthropic",
     api: "anthropic-messages",
     baseUrl: "https://api.anthropic.com",
-    tiers: [tier("priority", "auto"), tier("standard", "standard_only")],
-    fastTier: "priority",
+    tiers: [
+      // Fast mode bills at premium rates, so it is separate from `priority`,
+      // which only permits using existing Priority Tier commitments.
+      tier("fast", "fast", {
+        field: "speed",
+        supportsModel: (modelId) => ANTHROPIC_FAST_MODELS.includes(modelId),
+      }),
+      tier("priority", "auto"),
+      tier("standard", "standard_only"),
+    ],
+    fastTier: "fast",
+    note: "fast has premium pricing.",
   },
   google: {
     label: "Google Gemini",
@@ -89,7 +177,10 @@ export const SERVICE_TIER_PROVIDER_DEFINITIONS: Record<
     label: "Google Vertex AI",
     api: "google-vertex",
     baseUrl: "https://{location}-aiplatform.googleapis.com",
-    tiers: [tier("flex"), tier("priority")],
+    tiers: [
+      tier("flex", "flex", { supportsModel: vertexSupportsFlex }),
+      tier("priority"),
+    ],
     fastTier: "priority",
   },
 };
@@ -147,11 +238,25 @@ export function getConfiguredServiceTier(
   return provider ? (config[provider] ?? "") : "";
 }
 
+/** The configured tier, or "" when the model doesn't accept it. */
 export function resolveEffectiveServiceTier(
   config: ServiceTierSettings,
   model: ServiceTierModel | undefined,
 ): ServiceTierSelection {
-  return getConfiguredServiceTier(config, getServiceTierProviderForModel(model));
+  const provider = getServiceTierProviderForModel(model);
+  const name = getConfiguredServiceTier(config, provider);
+  return provider && name && tierSupportsModel(getTier(provider, name), model)
+    ? name
+    : "";
+}
+
+function tierSupportsModel(
+  serviceTier: ServiceTier | undefined,
+  model: ServiceTierModel | undefined,
+): boolean {
+  if (!serviceTier) return false;
+  if (!serviceTier.supportsModel) return true;
+  return typeof model?.id === "string" && serviceTier.supportsModel(model.id);
 }
 
 function getTier(
@@ -182,7 +287,7 @@ function setHeader(
 function applyPayloadServiceTier(
   payload: Record<string, unknown>,
   provider: ServiceTierProvider,
-  value: string,
+  { value, field = "service_tier" }: ServiceTier,
 ): Record<string, unknown> {
   if (provider === "google") {
     return {
@@ -212,7 +317,7 @@ function applyPayloadServiceTier(
     };
   }
 
-  return { ...payload, service_tier: value };
+  return { ...payload, [field]: value };
 }
 
 export function applyServiceTierToPayload(
@@ -221,13 +326,13 @@ export function applyServiceTierToPayload(
   model: ServiceTierModel | undefined,
 ): unknown | undefined {
   const provider = getServiceTierProviderForModel(model);
-  const serviceTierName = getConfiguredServiceTier(config, provider);
+  const serviceTierName = resolveEffectiveServiceTier(config, model);
   if (!provider || !serviceTierName || !isRecord(payload)) return undefined;
 
   const serviceTier = getTier(provider, serviceTierName);
   if (!serviceTier) return undefined;
 
-  return applyPayloadServiceTier(payload, provider, serviceTier.value);
+  return applyPayloadServiceTier(payload, provider, serviceTier);
 }
 
 export interface ServiceTierToggleResult {
@@ -248,7 +353,9 @@ export function toggleServiceTierSpeed(
   const targetTier = speed === "ultrafast"
     ? definition.ultrafastTier
     : definition.fastTier;
-  if (!targetTier) return undefined;
+  if (!targetTier || !tierSupportsModel(getTier(provider, targetTier), model)) {
+    return undefined;
+  }
 
   const current = getConfiguredServiceTier(config, provider);
   const enabled = current !== targetTier;

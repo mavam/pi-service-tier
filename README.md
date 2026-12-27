@@ -23,7 +23,7 @@ pi install npm:pi-service-tier
 
 - `/fast`: toggles the current model's provider between its fast tier and off
   **in this session**, without changing other sessions or your global defaults.
-  The supported providers all use `priority` as the fast tier.
+  The fast tier is `fast` for Anthropic and `priority` for all other providers.
 
 - `/ultrafast`: toggles between `ultrafast` and off **in this session** for
   `openai` and `openai-codex` (including additional accounts on their official
@@ -50,6 +50,9 @@ unchanged.
 | `priority`    | Off        | `ultrafast`  |
 | `ultrafast`   | `priority` | Off          |
 
+For Anthropic, `/fast` toggles between `fast` and off, and replaces `priority` or
+`standard`.
+
 Both commands remain listed on all providers. Running them on an unsupported
 model produces a warning without changing settings.
 
@@ -59,6 +62,21 @@ selected point, and `/fork` or `/clone` inherits the choices on the copied branc
 Later toggles in a fork do not affect its parent. `/new` starts without overrides
 and uses your process defaults (`--service-tier` if passed, otherwise your global
 defaults).
+
+### Anthropic fast mode
+
+The `fast` tier sends `speed: "fast"`, which turns on Anthropic's [fast mode] at
+premium pricing. The extension sends it only to models with fast mode on the
+Claude API: Claude Fable 5.2, Claude Mythos 5.2, and Claude Opus 5.5. Claude Opus
+5.6 doesn't have it there. Claude Opus 5 does as a research preview that requires
+access from Anthropic, which the extension doesn't support.
+
+`priority` and `standard` select whether requests may use a [Priority Tier]
+commitment. They don't change the speed. Anthropic no longer sells these
+commitments, and `priority` matches its default behavior.
+
+[fast mode]: https://platform.claude.com/docs/en/build-with-claude/fast-mode
+[Priority Tier]: https://platform.claude.com/docs/en/api/service-tiers
 
 ### Ultrafast availability
 
@@ -79,8 +97,7 @@ With [pi-agents](https://github.com/mavam/pi-agents) 0.36.0 or later, which
 provides [agent extension hooks](https://github.com/mavam/pi-agents/blob/main/docs/hooks.md),
 new agents capture your effective service-tier settings, including session
 `/fast` and `/ultrafast` overrides. Each child applies the settings for its own
-provider, even when it uses a different model or additional account from the
-parent.
+provider, even when it uses a different model from the parent.
 
 For example, enable `/fast`, then ask Pi to spawn an agent. That agent keeps
 its captured settings if you toggle `/fast` again. Graph nodes capture when
@@ -99,8 +116,8 @@ Run `/service-tier` or create `~/.pi/agent/service-tier.json` to set global defa
 ```json
 {
   "openai": "priority",
-  "openai-codex": "flex",
-  "anthropic": "priority",
+  "openai-codex": "priority",
+  "anthropic": "fast",
   "google": "priority",
   "google-vertex": "flex"
 }
@@ -122,17 +139,35 @@ Session `/fast` and `/ultrafast` overrides still take precedence and are saved
 without the flag's values, so reopening the session without `--service-tier`
 uses `service-tier.json` again. Agents created with `pi-agents` capture these
 process defaults too. An invalid value warns once, disables all tiers for the
-process, and blocks `/fast` and `/ultrafast` toggles.
+process, including saved session overrides, and blocks `/fast` and `/ultrafast`
+toggles.
 
 ### Supported providers
 
 | Provider        | Tiers                           | Fast tier  |
 | --------------- | ------------------------------- | ---------- |
 | `openai`        | `flex`, `priority`, `ultrafast` | `priority` |
-| `openai-codex`  | `flex`, `priority`, `ultrafast` | `priority` |
-| `anthropic`     | `priority`, `standard`          | `priority` |
+| `openai-codex`  | `priority`, `ultrafast`         | `priority` |
+| `anthropic`     | `fast`, `priority`, `standard`  | `fast`     |
 | `google`        | `flex`, `priority`              | `priority` |
 | `google-vertex` | `flex`, `priority`              | `priority` |
+
+Some tiers work only with some of a provider's models. For other models, the
+extension sends no tier and the footer indicator stays hidden:
+
+- `fast` on `anthropic`: see [Anthropic fast mode](#anthropic-fast-mode).
+- `flex` on `openai`: the models in OpenAI's [Flex price list]. OpenAI is
+  retiring `flex` and won't add it to new models.
+- `flex` on `google-vertex`: Gemini 3 models.
+
+On `google-vertex`, `flex` also requires the `global` location. The extension
+can't check this, so don't select `flex` if you use another location. Requests use
+available Provisioned Throughput before the selected tier.
+
+[Flex price list]: https://developers.openai.com/api/docs/pricing?latest-pricing=flex
+
+ChatGPT accounts don't support `flex`. Existing `flex` settings for `openai-codex`
+remain valid but have no effect.
 
 To turn a provider off by default, omit its key. Only the values listed above are
 accepted. Providers without a session override continue to pick up global changes
@@ -146,8 +181,12 @@ Accounts registered under another provider name, such as
 [pi-multi-pass](https://github.com/hjanuschka/pi-multi-pass)'s `anthropic-2` or
 `openai-codex-2`, share the service-tier settings of the built-in provider whose
 API and official endpoint they use. `/fast`, `/ultrafast`, `/service-tier`,
-child agents, and the footer indicator all share that provider's setting rather
-than storing a separate entry per account.
+and the footer indicator all share that provider's setting rather than storing a
+separate entry per account.
+
+Child agents that run on an additional account need a pi-agents version later
+than 0.48.0. Earlier versions don't tell extensions which endpoint a request uses,
+so these agents get no service tier.
 
 Account matching requires the exact API and `baseUrl` of Pi's built-in provider
 (for example `https://api.anthropic.com` with no trailing slash or port, or
@@ -158,8 +197,8 @@ receive no service tier.
 ## 🧩 Footer indicator
 
 Pi's built-in footer shows `⚡⚡` for ultrafast and `⚡` for any other active
-tier. The indicator disappears when the tier is off or the current model's
-provider is unsupported. It shows the requested tier after session overrides,
+tier. The indicator disappears when the tier is off or the current model doesn't
+support it. It shows the requested tier after session overrides,
 not the tier the provider actually used.
 
 Custom footers that display Pi extension statuses show the same indicator.
@@ -175,9 +214,9 @@ when the footer announces that it is ready.
   injects the tier into the provider request payload, but pi's OpenAI Codex cost
   calculation reads the requested tier from provider options. Until pi exposes a
   first-class extension path for that option, displayed usage costs can omit
-  flex or priority multipliers. Ultrafast pricing is also not represented by
-  Pi's current pricing logic. Do not use displayed costs to estimate ultrafast
-  charges.
+  flex or priority multipliers. Ultrafast and Anthropic fast mode pricing are
+  also not represented by Pi's current pricing logic. Do not use displayed costs
+  to estimate their charges.
 
 ## 📄 License
 

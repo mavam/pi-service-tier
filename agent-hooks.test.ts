@@ -9,7 +9,7 @@ const codex = { provider: "openai-codex", api: "openai-codex-responses" };
 const anthropic = { provider: "anthropic", api: "anthropic-messages" };
 const vertex = { provider: "google-vertex", api: "google-vertex" };
 
-for (const serviceTier of ["flex", "ultrafast"] as const) {
+for (const serviceTier of ["priority", "ultrafast"] as const) {
   test(`agent snapshots with ${serviceTier} use the supplied branch and stay fixed across changes`, () => {
     let defaults: ServiceTierConfigSnapshot = {
       "openai-codex": "priority",
@@ -77,4 +77,23 @@ test("optional discovery is synchronous and independent of session_start", () =>
   const hooks = discovered[0];
   const state = hooks.onAgentCreate({ parent: { branch: [] } });
   assert.deepEqual(hooks.onAgentRequest({ state, model: codex }, {}), { service_tier: "priority" });
+});
+
+test("child requests match additional accounts only by endpoint", () => {
+  const hooks = createAgentHooks(() => ({ anthropic: "fast" }));
+  const state = hooks.onAgentCreate({ parent: { branch: [] } });
+  // pi-agents 0.48.0 and earlier pass only these fields, without a baseUrl.
+  const model = { provider: "anthropic", api: "anthropic-messages", id: "claude-opus-5-5" };
+  assert.deepEqual(hooks.onAgentRequest({ state, model }, {}), { speed: "fast" });
+  assert.equal(
+    hooks.onAgentRequest({ state, model: { ...model, provider: "anthropic-2" } }, {}),
+    undefined,
+  );
+  assert.deepEqual(
+    hooks.onAgentRequest({
+      state,
+      model: { ...model, provider: "anthropic-2", baseUrl: "https://api.anthropic.com" },
+    }, {}),
+    { speed: "fast" },
+  );
 });
