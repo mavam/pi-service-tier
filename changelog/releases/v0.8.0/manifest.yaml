@@ -1,0 +1,9 @@
+created: 2026-12-27
+title: Anthropic fast mode
+intro: >-
+  Turn on Anthropic's fast mode with /fast, and see the requested tier in Pi's built-in
+  footer. The extension now sends a tier only to models that support it, and an invalid
+  --service-tier flag turns off saved tiers too.
+source:
+  mode: sync-stable-queue
+  previous_stable: v0.7.1
