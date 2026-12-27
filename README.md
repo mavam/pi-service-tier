@@ -17,7 +17,7 @@ pi install npm:pi-service-tier
   the selected speed and off for this session only
 - Adds `/service-tier` to configure global defaults for all supported providers
   from an interactive modal
-- Adds an optional service tier widget when `pi-fancy-footer` is installed
+- Shows the requested service tier in Pi's built-in footer and `pi-fancy-footer`
 
 ## 🚀 Commands
 
@@ -146,7 +146,7 @@ Accounts registered under another provider name, such as
 [pi-multi-pass](https://github.com/hjanuschka/pi-multi-pass)'s `anthropic-2` or
 `openai-codex-2`, share the service-tier settings of the built-in provider whose
 API and official endpoint they use. `/fast`, `/ultrafast`, `/service-tier`,
-child agents, and the footer widget all share that provider's setting rather
+child agents, and the footer indicator all share that provider's setting rather
 than storing a separate entry per account.
 
 Account matching requires the exact API and `baseUrl` of Pi's built-in provider
@@ -155,17 +155,16 @@ Account matching requires the exact API and `baseUrl` of Pi's built-in provider
 spellings and third-party proxies speaking a supported API are not matched and
 receive no service tier.
 
-## 🧩 Footer widget
+## 🧩 Footer indicator
 
-When [pi-fancy-footer](https://github.com/mavam/pi-fancy-footer) is installed,
-the widget appears only when the active model resolves to a supported provider
-and that provider has an effective tier after applying session overrides. It shows
-`⚡⚡` for ultrafast or a single `⚡` for another active tier, without the tier
-name. The bolts indicate the requested tier; they do not confirm which tier the
-provider used.
+Pi's built-in footer shows `⚡⚡` for ultrafast and `⚡` for any other active
+tier. The indicator disappears when the tier is off or the current model's
+provider is unsupported. It shows the requested tier after session overrides,
+not the tier the provider actually used.
 
-The widget id is `pi-service-tier.service-tier`. It uses the current
-`pi-fancy-footer` event protocol, with row `1`, position `8`, right alignment,
+Custom footers that display Pi extension statuses show the same indicator.
+[pi-fancy-footer](https://github.com/mavam/pi-fancy-footer) uses its own
+`pi-service-tier.service-tier` widget, with row `1`, position `8`, right alignment,
 and no fill behavior by default. The extension has no package dependency on the
 footer: it publishes a complete snapshot when its state changes and republishes
 when the footer announces that it is ready.
