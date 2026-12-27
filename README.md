@@ -181,11 +181,12 @@ Accounts registered under another provider name, such as
 [pi-multi-pass](https://github.com/hjanuschka/pi-multi-pass)'s `anthropic-2` or
 `openai-codex-2`, share the service-tier settings of the built-in provider whose
 API and official endpoint they use. `/fast`, `/ultrafast`, `/service-tier`,
-and the footer widget all share that provider's setting rather
-than storing a separate entry per account.
+and the footer widget all share that provider's setting rather than storing a
+separate entry per account.
 
-Child agents that run on an additional account currently get no service tier,
-because pi-agents doesn't tell extensions which endpoint a request uses.
+Child agents that run on an additional account need a pi-agents version later
+than 0.48.0. Earlier versions don't tell extensions which endpoint a request uses,
+so these agents get no service tier.
 
 Account matching requires the exact API and `baseUrl` of Pi's built-in provider
 (for example `https://api.anthropic.com` with no trailing slash or port, or
