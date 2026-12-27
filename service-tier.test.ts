@@ -80,6 +80,7 @@ function setupExtension(
   emitExtensionEvent: (event: string, payload: unknown) => void;
   emitPiEvent: (event: string, payload: unknown, ctx: ExtensionContext) => Promise<unknown[]>;
   extensionEvents: Array<{ event: string; payload: unknown }>;
+  statuses: Map<string, string>;
   notifications: CapturedNotification[];
   context: (model: ExtensionContext["model"]) => ExtensionCommandContext;
 } {
@@ -87,6 +88,7 @@ function setupExtension(
   const handlers = new Map<string, ((event: unknown, ctx: ExtensionContext) => unknown)[]>();
   const eventHandlers = new Map<string, ((payload: unknown) => void)[]>();
   const extensionEvents: Array<{ event: string; payload: unknown }> = [];
+  const statuses = new Map<string, string>();
   const notifications: CapturedNotification[] = [];
 
   serviceTierExtension({
@@ -137,14 +139,20 @@ function setupExtension(
       return results;
     },
     extensionEvents,
+    statuses,
     notifications,
     context(model) {
       return {
         cwd: process.cwd(),
+        mode: "tui",
         hasUI: true,
         model,
         sessionManager,
         ui: {
+          setStatus(key: string, text: string | undefined) {
+            if (text === undefined) statuses.delete(key);
+            else statuses.set(key, text);
+          },
           notify(message: string, type?: CapturedNotification["type"]) {
             notifications.push({ message, type });
           },
@@ -759,6 +767,41 @@ function footerText(harness: Harness): string {
   };
   return last.widget.content.text;
 }
+
+test("Pi's footer follows the active tier and clears it on shutdown", async () =>
+  withAgentDir(async () => {
+    const harness = setupExtension(undefined, { "service-tier": "openai-codex:priority" });
+    const { context, emitPiEvent, statuses } = harness;
+    const ctx = context(codexModel);
+    await emitPiEvent("session_start", {}, ctx);
+    assert.deepEqual([...statuses.values()], ["⚡"]);
+
+    await toggle(harness, codexModel, "ultrafast");
+    assert.deepEqual([...statuses.values()], ["⚡⚡"]);
+    await emitPiEvent("model_select", {}, context(undefined));
+    assert.equal(statuses.size, 0);
+    await emitPiEvent("model_select", {}, ctx);
+    assert.deepEqual([...statuses.values()], ["⚡⚡"]);
+
+    await toggle(harness);
+    assert.deepEqual([...statuses.values()], ["⚡"]);
+    await toggle(harness);
+    assert.equal(statuses.size, 0);
+
+    await toggle(harness);
+    await emitPiEvent("session_shutdown", {}, ctx);
+    assert.equal(statuses.size, 0);
+  }));
+
+test("the footer indicator does not send RPC status updates", async () =>
+  withAgentDir(async () => {
+    const { context, emitPiEvent } = setupExtension(undefined, { "service-tier": "openai-codex:priority" });
+    const ctx = context(codexModel);
+    ctx.mode = "rpc";
+    ctx.ui.setStatus = () => assert.fail("unexpected RPC status");
+    await emitPiEvent("session_start", {}, ctx);
+    await emitPiEvent("session_shutdown", {}, ctx);
+  }));
 
 for (const [provider, api] of [
   ["openai", "openai-responses"],

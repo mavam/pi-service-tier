@@ -61,6 +61,12 @@ function formatServiceTier(serviceTier: ServiceTierSelection): string {
   return serviceTier === "ultrafast" ? "⚡⚡" : "⚡";
 }
 
+function setFooterStatus(ctx: ExtensionContext, tier: ServiceTierSelection): void {
+  if (ctx.mode === "tui") {
+    ctx.ui.setStatus(SERVICE_TIER_WIDGET_ID, formatServiceTier(tier) || undefined);
+  }
+}
+
 function notifyConfigWriteError(ctx: ExtensionCommandContext, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   ctx.ui.notify(`Failed to save service tier config: ${message}`, "error");
@@ -234,6 +240,7 @@ export default function (pi: ExtensionAPI) {
     }
 
     currentServiceTier = nextServiceTier;
+    setFooterStatus(ctx, currentServiceTier);
     publishFancyFooterWidget();
     return currentServiceTier;
   };
@@ -381,8 +388,9 @@ export default function (pi: ExtensionAPI) {
     return applyServiceTierToPayload(event.payload, config, ctx.model);
   });
 
-  pi.on("session_shutdown", async () => {
+  pi.on("session_shutdown", async (_event, ctx) => {
     currentServiceTier = "";
+    setFooterStatus(ctx, currentServiceTier);
     stopFancyFooterReady();
     pi.events.emit(FANCY_FOOTER_WIDGET_EVENT, {
       protocol: FANCY_FOOTER_PROTOCOL,
