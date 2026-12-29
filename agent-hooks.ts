@@ -32,7 +32,7 @@ export function createAgentHooks(
   loadDefaults: () => ServiceTierConfigSnapshot | undefined,
 ) {
   // Agents whose account can't pay for fast mode. Their snapshots never change,
-  // so remember them here until Pi restarts.
+  // so remember them for as long as this extension stays loaded.
   const fastModeRefused = new Set<string>();
   return {
     namespace: "pi-service-tier",

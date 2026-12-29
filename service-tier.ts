@@ -68,6 +68,12 @@ function setFooterStatus(ctx: ExtensionContext, tier: ServiceTierSelection): voi
   }
 }
 
+/** Tell the user, also in print mode, where notifications go nowhere. */
+function report(ctx: ExtensionContext, message: string, type: "warning" | "error"): void {
+  if (ctx.hasUI) ctx.ui.notify(message, type);
+  else console.warn(`pi-service-tier: ${message}`);
+}
+
 function notifyConfigWriteError(ctx: ExtensionCommandContext, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   ctx.ui.notify(`Failed to save service tier config: ${message}`, "error");
@@ -383,16 +389,20 @@ export default function (pi: ExtensionAPI) {
     refreshServiceTier(ctx);
   });
 
+  // The model can change while a request is pending, so remember what it asked for.
+  let requestedFastMode = false;
+
   pi.on("before_provider_request", async (event, ctx) => {
     const config = effectiveSettings();
-    refreshServiceTier(ctx, config);
+    requestedFastMode = refreshServiceTier(ctx, config) === "fast";
     return applyServiceTierToPayload(event.payload, config, ctx.model);
   });
 
-  // Pi awaits this before it retries, and builds each retry's request anew.
+  // Pi awaits this before it retries the prompt, which builds a new request.
+  // Retries within the provider (`retry.provider.maxRetries`) resend the old one.
   pi.on("message_end", async (event, ctx) => {
     if (event.message.role !== "assistant" || !isFastModeRefusal(event.message)) return;
-    if (resolveEffectiveServiceTier(effectiveSettings(), ctx.model) !== "fast") return;
+    if (!requestedFastMode || effectiveSettings().anthropic !== "fast") return;
 
     // Turn it off even if saving fails; otherwise every retry is refused too.
     sessionOverrides = { ...sessionOverrides, anthropic: "" };
@@ -401,14 +411,14 @@ export default function (pi: ExtensionAPI) {
       pi.appendEntry(SERVICE_TIER_SESSION_ENTRY, state);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      ctx.ui.notify(`Failed to save session service tier: ${message}`, "error");
+      report(ctx, `Failed to save session service tier: ${message}`, "error");
     }
     refreshServiceTier(ctx, effectiveSettings(), true);
-
-    const reason =
-      "Fast mode is off for this session because Anthropic requires usage credits for it. Turn on usage credits in your Claude settings, then run /fast again.";
-    if (ctx.hasUI) ctx.ui.notify(reason, "warning");
-    else console.warn(`pi-service-tier: ${reason}`);
+    report(
+      ctx,
+      "Fast mode is off for this session because Anthropic requires usage credits for it. Check your usage credits or ask your administrator, then run /fast again.",
+      "warning",
+    );
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {
