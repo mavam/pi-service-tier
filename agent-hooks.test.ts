@@ -97,3 +97,18 @@ test("child requests match additional accounts only by endpoint", () => {
     { speed: "fast" },
   );
 });
+
+test("an agent whose fast mode is refused continues at standard speed", () => {
+  const hooks = createAgentHooks(() => ({ anthropic: "fast" }));
+  const state = hooks.onAgentCreate({ parent: { branch: [] } });
+  const model = { ...anthropic, id: "claude-opus-5-5" };
+  const send = (sessionId: string, id: string) =>
+    hooks.onAgentRequest({ sessionId, agent: { id }, state, model }, {});
+  assert.deepEqual(send("a", "1"), { speed: "fast" });
+  hooks.onAgentResponse({ sessionId: "a", agent: { id: "1" } }, {
+    stopReason: "error", errorMessage: "429 Usage credits are required for fast mode.",
+  });
+  assert.equal(send("a", "1"), undefined);
+  assert.deepEqual(send("a", "2"), { speed: "fast" });
+  assert.deepEqual(send("b", "1"), { speed: "fast" });
+});

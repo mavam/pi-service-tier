@@ -71,10 +71,22 @@ Claude API: Claude Fable 5.2, Claude Mythos 5.2, and Claude Opus 5.5. Claude Opu
 5.6 doesn't have it there. Claude Opus 5 does as a research preview that requires
 access from Anthropic, which the extension doesn't support.
 
+With a Claude subscription, fast mode is paid from [usage credits] only, even if
+your plan has usage left. If they're off or used up, Anthropic refuses the request.
+The extension then turns fast mode off for the session and shows a warning. If
+automatic retries are on in Pi, as by default, the next one continues at standard
+speed. If you set `retry.provider.maxRetries`, Pi first repeats the refused request
+that many times. Run `/fast` to try again.
+
+With pi-agents 0.47.0 or later, a child agent that is refused also continues at
+standard speed. Each agent finds out on its own, and tries fast mode again after
+`/reload`, a session switch, or a restart.
+
 `priority` and `standard` select whether requests may use a [Priority Tier]
 commitment. They don't change the speed. Anthropic no longer sells these
 commitments, and `priority` matches its default behavior.
 
+[usage credits]: https://code.claude.com/docs/en/fast-mode#requirements
 [fast mode]: https://platform.claude.com/docs/en/build-with-claude/fast-mode
 [Priority Tier]: https://platform.claude.com/docs/en/api/service-tiers
 
@@ -138,9 +150,9 @@ omitted provider stays off instead of inheriting from `service-tier.json`.
 Session `/fast` and `/ultrafast` overrides still take precedence and are saved
 without the flag's values, so reopening the session without `--service-tier`
 uses `service-tier.json` again. Agents created with `pi-agents` capture these
-process defaults too. An invalid value warns once, disables all tiers for the
-process, including saved session overrides, and blocks `/fast` and `/ultrafast`
-toggles.
+process defaults too, and agents created earlier keep the settings they captured.
+An invalid value warns once, disables all tiers for the process and new agents,
+including saved session overrides, and blocks `/fast` and `/ultrafast` toggles.
 
 ### Supported providers
 

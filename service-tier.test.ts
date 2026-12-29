@@ -36,6 +36,7 @@ import { SERVICE_TIER_SESSION_ENTRY } from "./session-state.ts";
 import {
   DEFAULT_SERVICE_TIER_CONFIG,
   applyServiceTierToPayload,
+  isFastModeRefusal,
   modelSupportsServiceTier,
   resolveEffectiveServiceTier,
   toggleServiceTierSpeed,
@@ -1550,6 +1551,110 @@ test("an invalid --service-tier also disables restored session overrides", async
     const reopened = setupExtension(parent);
     await reopened.emitPiEvent("session_start", {}, reopened.context(anthropicModel));
     assert.deepEqual(await request(reopened, anthropicModel), {
+      model: anthropicModel?.id, speed: "fast",
+    });
+  }));
+
+const FAST_REFUSED = {
+  role: "assistant",
+  stopReason: "error",
+  errorMessage:
+    '429 {"type":"error","error":{"type":"rate_limit_error","message":"Usage credits are required for fast mode."}}',
+};
+const FAST_RATE_LIMITED = {
+  ...FAST_REFUSED,
+  errorMessage: "429 This request would exceed your rate limit of 2000000 fast mode input tokens per minute.",
+};
+
+test("only missing credits count as a fast mode refusal", () => {
+  assert.equal(isFastModeRefusal(FAST_REFUSED), true);
+  for (const message of [
+    FAST_RATE_LIMITED,
+    { ...FAST_REFUSED, errorMessage: "400 Your credit balance is too low." },
+    { ...FAST_REFUSED, stopReason: "stop" },
+    { stopReason: "error" },
+  ]) {
+    assert.equal(isFastModeRefusal(message), false);
+  }
+});
+
+test("a fast mode refusal turns it off for the session so that the retry succeeds", async () =>
+  withAgentDir(async () => {
+    const config = { anthropic: "fast", openai: "priority" } as const;
+    writeServiceTierConfigSnapshot(config);
+    const harness = setupExtension();
+    const ctx = harness.context(anthropicModel);
+    await harness.emitPiEvent("session_start", {}, ctx);
+
+    await request(harness, anthropicModel);
+    await harness.emitPiEvent("message_end", { message: FAST_RATE_LIMITED }, ctx);
+    assert.deepEqual(await request(harness, anthropicModel), {
+      model: anthropicModel?.id, speed: "fast",
+    });
+    assert.equal(harness.notifications.length, 0);
+
+    await harness.emitPiEvent("message_end", { message: FAST_REFUSED }, ctx);
+    assert.deepEqual(await request(harness, anthropicModel), { model: anthropicModel?.id });
+    assert.equal(footerText(harness), "");
+    assert.equal(harness.notifications.length, 1);
+    assert.match(harness.notifications[0]?.message ?? "", /usage credits/);
+    // Saved for the session, not as a global default.
+    const resumed = setupExtension(harness.sessionManager);
+    await resumed.emitPiEvent("session_start", {}, ctx);
+    assert.deepEqual(await request(resumed, anthropicModel), { model: anthropicModel?.id });
+    assert.deepEqual(loadServiceTierConfig(), config);
+
+    // Another refusal has nothing left to turn off; /fast tries again.
+    await harness.emitPiEvent("message_end", { message: FAST_REFUSED }, ctx);
+    assert.equal(harness.notifications.length, 1);
+    await toggle(harness, anthropicModel);
+    assert.deepEqual(await request(harness, anthropicModel), {
+      model: anthropicModel?.id, speed: "fast",
+    });
+  }));
+
+test("a fast mode refusal stops fast requests even if the session can't be saved", async () =>
+  withAgentDir(async () => {
+    const harness = setupExtension();
+    await toggle(harness, anthropicModel);
+    harness.sessionManager.appendCustomEntry = () => { throw new Error("disk full"); };
+    await request(harness, anthropicModel);
+    // Print mode has no UI to notify, so both messages go to stderr.
+    const ctx = { ...harness.context(anthropicModel), hasUI: false };
+    const notified = harness.notifications.length;
+    const originalWarn = console.warn;
+    const warnings: string[] = [];
+    console.warn = (message: string) => { warnings.push(message); };
+    try {
+      await harness.emitPiEvent("message_end", { message: FAST_REFUSED }, ctx);
+    } finally {
+      console.warn = originalWarn;
+    }
+    assert.equal(harness.notifications.length, notified);
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[0] ?? "", /disk full/);
+    assert.match(warnings[1] ?? "", /usage credits/);
+    assert.deepEqual(await request(harness, anthropicModel), { model: anthropicModel?.id });
+  }));
+
+test("a fast mode refusal counts for the request's model, not the current one", async () =>
+  withAgentDir(async () => {
+    const other = { ...anthropicModel, id: "claude-opus-5-6" } as ExtensionContext["model"];
+    const harness = setupExtension();
+    await toggle(harness, anthropicModel);
+    // The user switches models while the request is pending, and back before the retry.
+    await request(harness, anthropicModel);
+    await harness.emitPiEvent("message_end", { message: FAST_REFUSED }, harness.context(other));
+    assert.deepEqual(await request(harness, anthropicModel), { model: anthropicModel?.id });
+
+    // A refusal of a request without fast mode from here isn't ours to handle.
+    const unrelated = setupExtension();
+    await toggle(unrelated, anthropicModel);
+    await request(unrelated, other);
+    await unrelated.emitPiEvent(
+      "message_end", { message: FAST_REFUSED }, unrelated.context(anthropicModel),
+    );
+    assert.deepEqual(await request(unrelated, anthropicModel), {
       model: anthropicModel?.id, speed: "fast",
     });
   }));

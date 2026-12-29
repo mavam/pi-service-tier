@@ -1,6 +1,7 @@
 import type { ExtensionAPI, SessionEntry } from "@earendil-works/pi-coding-agent";
 import {
   applyServiceTierToPayload,
+  isFastModeRefusal,
   isRecord,
   isServiceTierName,
   isServiceTierProvider,
@@ -15,11 +16,24 @@ import {
   restoreServiceTierOverrides,
 } from "./session-state.ts";
 
+interface AgentIdentity {
+  readonly sessionId?: string;
+  readonly agent?: { readonly id: string };
+}
+
+/** Agent ids are only unique within their session. */
+function agentKey(ctx: AgentIdentity): string {
+  return `${ctx.sessionId}:${ctx.agent?.id}`;
+}
+
 /** Structural implementation of pi-agents/hooks protocol 1; no dependency. */
 export function createAgentHooks(
   /** Undefined disables every tier, including session overrides. */
   loadDefaults: () => ServiceTierConfigSnapshot | undefined,
 ) {
+  // Agents whose account can't pay for fast mode. Their snapshots never change,
+  // so remember them for as long as this extension stays loaded.
+  const fastModeRefused = new Set<string>();
   return {
     namespace: "pi-service-tier",
     onAgentCreate(ctx: { parent: { branch: readonly SessionEntry[] } }) {
@@ -35,11 +49,25 @@ export function createAgentHooks(
       };
     },
     onAgentRequest(
-      ctx: { state: unknown; model: ServiceTierModel },
+      ctx: AgentIdentity & { state: unknown; model: ServiceTierModel },
       payload: unknown,
     ) {
       if (ctx.state === undefined) return undefined;
-      return applyServiceTierToPayload(payload, readSettings(ctx.state), ctx.model);
+      const settings = readSettings(ctx.state);
+      return applyServiceTierToPayload(
+        payload,
+        settings.anthropic === "fast" && fastModeRefused.has(agentKey(ctx))
+          ? { ...settings, anthropic: "" }
+          : settings,
+        ctx.model,
+      );
+    },
+    /** Runs before a retry's backoff ends; pi-agents 0.47.0 or later. */
+    onAgentResponse(
+      ctx: AgentIdentity,
+      message: { readonly stopReason?: unknown; readonly errorMessage?: unknown },
+    ) {
+      if (isFastModeRefusal(message)) fastModeRefused.add(agentKey(ctx));
     },
   };
 }
