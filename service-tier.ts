@@ -14,6 +14,7 @@ import {
   DEFAULT_SERVICE_TIER_CONFIG,
   SERVICE_TIER_PROVIDER_DEFINITIONS,
   applyServiceTierToPayload,
+  isFastModeRefusal,
   isServiceTierProvider,
   resolveEffectiveServiceTier,
   setProviderServiceTier,
@@ -386,6 +387,28 @@ export default function (pi: ExtensionAPI) {
     const config = effectiveSettings();
     refreshServiceTier(ctx, config);
     return applyServiceTierToPayload(event.payload, config, ctx.model);
+  });
+
+  // Pi awaits this before it retries, and builds each retry's request anew.
+  pi.on("message_end", async (event, ctx) => {
+    if (event.message.role !== "assistant" || !isFastModeRefusal(event.message)) return;
+    if (resolveEffectiveServiceTier(effectiveSettings(), ctx.model) !== "fast") return;
+
+    // Turn it off even if saving fails; otherwise every retry is refused too.
+    sessionOverrides = { ...sessionOverrides, anthropic: "" };
+    try {
+      const state: ServiceTierSessionState = { version: 1, overrides: sessionOverrides };
+      pi.appendEntry(SERVICE_TIER_SESSION_ENTRY, state);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      ctx.ui.notify(`Failed to save session service tier: ${message}`, "error");
+    }
+    refreshServiceTier(ctx, effectiveSettings(), true);
+
+    const reason =
+      "Fast mode is off for this session because Anthropic requires usage credits for it. Turn on usage credits in your Claude settings, then run /fast again.";
+    if (ctx.hasUI) ctx.ui.notify(reason, "warning");
+    else console.warn(`pi-service-tier: ${reason}`);
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {

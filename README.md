@@ -71,10 +71,18 @@ Claude API: Claude Fable 5.2, Claude Mythos 5.2, and Claude Opus 5.5. Claude Opu
 5.6 doesn't have it there. Claude Opus 5 does as a research preview that requires
 access from Anthropic, which the extension doesn't support.
 
+With a Claude subscription, fast mode is paid from [usage credits] only, even if
+your plan has usage left. If they're off or used up, Anthropic refuses the request.
+The extension then turns fast mode off for the session and shows a warning, and
+Pi's automatic retry continues at standard speed. Run `/fast` to try again. With
+pi-agents 0.47.0 or later, each child agent also switches to standard speed until
+you restart Pi.
+
 `priority` and `standard` select whether requests may use a [Priority Tier]
 commitment. They don't change the speed. Anthropic no longer sells these
 commitments, and `priority` matches its default behavior.
 
+[usage credits]: https://code.claude.com/docs/en/fast-mode#requirements
 [fast mode]: https://platform.claude.com/docs/en/build-with-claude/fast-mode
 [Priority Tier]: https://platform.claude.com/docs/en/api/service-tiers
 

@@ -335,6 +335,24 @@ export function applyServiceTierToPayload(
   return applyPayloadServiceTier(payload, provider, serviceTier);
 }
 
+/**
+ * Whether Anthropic refused a request because the account can't pay for fast
+ * mode: "Usage credits are required for fast mode." It arrives as a 429, so Pi
+ * retries it like a rate limit although only standard speed can succeed. Real
+ * fast mode rate limits don't mention credits.
+ */
+export function isFastModeRefusal(message: {
+  readonly stopReason?: unknown;
+  readonly errorMessage?: unknown;
+}): boolean {
+  return (
+    message.stopReason === "error" &&
+    typeof message.errorMessage === "string" &&
+    /fast mode/i.test(message.errorMessage) &&
+    /credits?\b/i.test(message.errorMessage)
+  );
+}
+
 export interface ServiceTierToggleResult {
   provider: ServiceTierProvider;
   serviceTier: ServiceTierSelection;
