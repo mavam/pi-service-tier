@@ -1,0 +1,9 @@
+created: 2026-12-29
+title: Fast mode without usage credits
+intro: >-
+  Requests to Anthropic no longer get stuck when fast mode is on but your account
+  has no usage credits. The extension turns fast mode off for the session, explains
+  why, and lets Pi continue at standard speed.
+source:
+  mode: sync-stable-queue
+  previous_stable: v0.8.0
